@@ -294,6 +294,44 @@ describe("mcp presets api", () => {
     expect(fs.statSync(path.join(dataDir, "mcp", "context7")).isDirectory()).toBe(true);
   });
 
+  it("lists the AI/ML API preset as an opt-in remote server", () => {
+    useConfig();
+
+    const preset = mcpPresetsPayload().presets.find((row: any) => row.name === "aimlapi");
+    expect(preset).toBeDefined();
+    expect(preset.installed).toBe(false);
+    expect(preset.install_supported).toBe(true);
+    expect(preset.required_fields[0]).toMatchObject({ name: "aimlapi_authorization", secret: true, required: true });
+    expect(preset.manifest).toMatchObject({ capabilities: [{ type: "mcp", transport: "streamableHttp" }] });
+    expect(loadConfig().tools.mcpServers.aimlapi).toBeUndefined();
+  });
+
+  it("requires the AI/ML API key before enabling the preset", () => {
+    useConfig();
+
+    expect(() => mcpPresetsAction("enable", { name: ["aimlapi"] })).toThrow(/AI\/ML API key/);
+    expect(loadConfig().tools.mcpServers.aimlapi).toBeUndefined();
+  });
+
+  it("writes the AI/ML API Bearer header only for the exact mcp.aimlapi.com endpoint", () => {
+    useConfig();
+
+    const payload = mcpPresetsAction("enable", {
+      name: ["aimlapi"],
+      aimlapi_authorization: ["Bearer aiml-secret"],
+    });
+
+    expect(JSON.stringify(payload)).not.toContain("aiml-secret");
+    const server = loadConfig().tools.mcpServers.aimlapi as any;
+    expect(server.type).toBe("streamableHttp");
+    expect(new URL(server.url).protocol).toBe("https:");
+    expect(new URL(server.url).host).toBe("mcp.aimlapi.com");
+    expect(server.url).toBe("https://mcp.aimlapi.com/mcp");
+    expect(server.headers).toEqual({ Authorization: "Bearer aiml-secret" });
+    expect(server.env ?? {}).toEqual({});
+    expect(server.args ?? []).toEqual([]);
+  });
+
   it("writes URLs for no-auth remote presets", () => {
     useConfig();
 
