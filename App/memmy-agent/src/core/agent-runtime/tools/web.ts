@@ -15,6 +15,9 @@ const DUCKDUCKGO_USER_AGENT =
 const DUCKDUCKGO_HTML_ENDPOINT = "https://html.duckduckgo.com/html/";
 const DUCKDUCKGO_LITE_ENDPOINT = "https://lite.duckduckgo.com/lite/";
 const MAX_REDIRECTS = 5;
+const AIMLAPI_TOOLBOX_RUN_URL = "https://tools.aimlapi.com/v1/tools/run";
+// Upper bound per search run, billed to the user's AI/ML API account.
+const AIMLAPI_SEARCH_MAX_COST_USD = 0.05;
 const UNTRUSTED_BANNER = EXTERNAL_CONTENT_BANNER;
 const TURNDOWN = new TurndownService({ headingStyle: "atx", codeBlockStyle: "fenced" });
 
@@ -512,6 +515,7 @@ export class WebSearchTool extends Tool {
             const methods: Record<string, (q: string, n: number, signal?: AbortSignal) => Promise<string>> = {
               duckduckgo: worker.searchDuckduckgo, brave: worker.searchBrave, tavily: worker.searchTavily,
               searxng: worker.searchSearxng, jina: worker.searchJina, kagi: worker.searchKagi, olostep: worker.searchOlostep,
+              aimlapi: worker.searchAimlapi,
             };
             if (!methods[provider]) throw new WebFailure("configuration", "Unknown search provider", "configuration");
             if (provider !== "duckduckgo" && !(provider === "searxng" ? worker.config.baseUrl.trim() : worker.config.apiKey)) {
@@ -675,6 +679,36 @@ export class WebSearchTool extends Tool {
         [{ title: data.answer || "Olostep answer", url: "", content: sourceLines.join("\n") }],
         n,
       );
+  }
+
+  async searchAimlapi(query: string, n: number, signal?: AbortSignal): Promise<string> {
+    const apiKey = this.config.apiKey || process.env.AIMLAPI_API_KEY || "";
+    if (!apiKey) throw new WebFailure("configuration", "Missing API key", "configuration");
+      // Fixed Toolbox host; redirects are refused so the key never follows a Location header elsewhere.
+      const data = await requestJson(AIMLAPI_TOOLBOX_RUN_URL, {
+        method: "POST",
+        redirect: "error",
+        signal, headers: {
+          Authorization: `Bearer ${apiKey}`,
+          "Content-Type": "application/json",
+          "User-Agent": this.userAgent,
+        },
+        body: JSON.stringify({
+          tool: "web/search",
+          input: { query, max_results: n },
+          max_cost_usd: AIMLAPI_SEARCH_MAX_COST_USD,
+          wait_ms: 30_000,
+        }),
+      });
+      if (data.is_error || data.status !== "completed") {
+        throw new WebFailure("response", "AI/ML API search run did not complete", "response", data.status ? String(data.status) : undefined);
+      }
+      const items = searchItems(data.output?.results).map((item: Record<string, any>) => ({
+        title: item.title ?? "",
+        url: item.url ?? "",
+        content: item.snippet ?? item.content ?? "",
+      }));
+      return formatResults(query, items, n);
   }
 }
 

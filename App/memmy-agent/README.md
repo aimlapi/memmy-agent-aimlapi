@@ -271,7 +271,9 @@ health state. This state is in memory and resets when the tool is recreated.
 There is no implicit switch to DuckDuckGo when another provider is misconfigured
 or fails. To opt in, set `tools.webSearch.fallbackProviders`, for example
 `["duckduckgo"]`. Keyed fallbacks use their own provider environment variable
-(e.g. `TAVILY_API_KEY`), and SearXNG uses `SEARXNG_BASE_URL`; the primary API key is
+(e.g. `TAVILY_API_KEY`, or `AIMLAPI_API_KEY` for the `aimlapi` provider, which runs the
+AI/ML API Toolbox `web/search` tool and is billed per run to that account), and SearXNG uses
+`SEARXNG_BASE_URL`; the primary API key is
 never forwarded to a different provider. Unconfigured or cooling-down providers
 are skipped. A first attempt establishes availability; this is not background
 health monitoring. DuckDuckGo HTML-to-Lite fallback is limited to challenge or

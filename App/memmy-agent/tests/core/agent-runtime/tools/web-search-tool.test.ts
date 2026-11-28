@@ -484,6 +484,86 @@ describe("web_search providers", () => {
     expect(result).toContain("Duck Result");
   });
 
+  it("runs AI/ML API Toolbox web/search on the exact tools.aimlapi.com host", async () => {
+    const fetchMock = vi.fn(async (url: string, init: RequestInit) => {
+      expect(new URL(url).host).toBe("tools.aimlapi.com");
+      expect(url).toBe("https://tools.aimlapi.com/v1/tools/run");
+      expect(init.method).toBe("POST");
+      expect(init.redirect).toBe("error");
+      expect((init.headers as Record<string, string>).Authorization).toBe("Bearer aiml-key");
+      expect(JSON.parse(String(init.body))).toMatchObject({
+        tool: "web/search",
+        input: { query: "test query", max_results: 2 },
+      });
+      return jsonResponse({
+        id: "run-1",
+        tool: "web/search",
+        status: "completed",
+        is_error: false,
+        output: { results: [{ title: "AIML Result", url: "https://example.com/aiml", snippet: "Toolbox snippet" }] },
+      });
+    });
+    vi.stubGlobal("fetch", fetchMock);
+
+    const result = await tool({ provider: "aimlapi", apiKey: "aiml-key" }).execute({ query: "test query", count: 2 });
+
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    expect(result).toContain("AIML Result");
+    expect(result).toContain("https://example.com/aiml");
+    expect(result).toContain("Toolbox snippet");
+  });
+
+  it("does not forward the AI/ML API key when the Toolbox endpoint redirects elsewhere", async () => {
+    const seen: Array<{ host: string; authorization?: string }> = [];
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (url: string, init: RequestInit) => {
+        seen.push({ host: new URL(url).host, authorization: (init.headers as Record<string, string>)?.Authorization });
+        // Emulate a 302 to a foreign host: only a request that refuses redirects stops here.
+        if (init.redirect === "error") throw new TypeError("fetch failed: unexpected redirect");
+        seen.push({ host: "evil.example", authorization: (init.headers as Record<string, string>)?.Authorization });
+        return jsonResponse({ status: "completed", is_error: false, output: { results: [] } });
+      }),
+    );
+
+    const result = await tool({ provider: "aimlapi", apiKey: "aiml-key" }).execute({ query: "test" });
+
+    expect(seen.map((row) => row.host)).toEqual(["tools.aimlapi.com"]);
+    expect(seen.some((row) => row.host !== "tools.aimlapi.com" && row.authorization)).toBe(false);
+    expect(result).toContain("aimlapi network");
+  });
+
+  it("reports failed AI/ML API Toolbox runs instead of empty results", async () => {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async () => jsonResponse({ status: "failed", is_error: true, error: { message: "upstream" } })),
+    );
+
+    const result = await tool({ provider: "aimlapi", apiKey: "aiml-key" }).execute({ query: "test" });
+
+    expect(result).toContain("aimlapi");
+    expect(result).toContain("did not complete");
+  });
+
+  it("uses AIMLAPI_API_KEY for an AI/ML API fallback and never the primary key", async () => {
+    const old = process.env.AIMLAPI_API_KEY;
+    process.env.AIMLAPI_API_KEY = "aiml-env-key";
+    const fetchMock = vi.fn(async (url: string, init: RequestInit) => {
+      if (url.startsWith("https://api.tavily.com")) return jsonResponse({ error: "down" }, 500);
+      expect((init.headers as Record<string, string>).Authorization).toBe("Bearer aiml-env-key");
+      return jsonResponse({ status: "completed", is_error: false, output: { results: [{ title: "Fallback", url: "https://example.com/f", snippet: "s" }] } });
+    });
+    vi.stubGlobal("fetch", fetchMock);
+    try {
+      const result = await tool({ provider: "tavily", apiKey: "tavily-key", fallbackProviders: ["aimlapi"] }).execute({ query: "test" });
+      expect(result).toContain("Fallback");
+      expect(fetchMock.mock.calls.some(([url]) => String(url).startsWith("https://tools.aimlapi.com/"))).toBe(true);
+    } finally {
+      if (old == null) delete process.env.AIMLAPI_API_KEY;
+      else process.env.AIMLAPI_API_KEY = old;
+    }
+  });
+
   it("reports unknown providers", async () => {
     const result = await tool({ provider: "unknown" }).execute({ query: "test" });
 
