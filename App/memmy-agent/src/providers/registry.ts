@@ -227,6 +227,15 @@ export const PROVIDERS: ProviderSpec[] = [
     defaultApiBase: "https://api.novita.ai/openai",
   }),
   new ProviderSpec({
+    name: "aimlapi",
+    keywords: ["aimlapi"],
+    envKey: "AIMLAPI_API_KEY",
+    displayName: "AI/ML API",
+    isGateway: true,
+    detectByBaseKeyword: "aimlapi",
+    defaultApiBase: "https://api.aimlapi.com/v1",
+  }),
+  new ProviderSpec({
     name: "volcengine",
     keywords: ["volcengine", "volces", "ark"],
     envKey: "OPENAI_API_KEY",
